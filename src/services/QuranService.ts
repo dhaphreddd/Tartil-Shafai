@@ -5,7 +5,7 @@
  * langsung secara live dari API resmi Quran.com (Quran Foundation V4 API).
  */
 
-import type { Ayah, SurahData, SurahMetadata } from '@/core/types';
+import type { Ayah, AyahWord, SurahData, SurahMetadata } from '@/core/types';
 import { SurahNameService } from './SurahNameService';
 import defaultSurahsData from '../data/surahs.json';
 
@@ -107,6 +107,24 @@ export async function getKemenagSurahData(
   return map;
 }
 
+function extractAyahWords(rawWords: any): AyahWord[] | undefined {
+  if (!Array.isArray(rawWords) || rawWords.length === 0) return undefined;
+  const words: AyahWord[] = [];
+  for (const w of rawWords) {
+    if (typeof w?.line_number === 'number' && (w.code_v2 || w.code_v1)) {
+      words.push({
+        codeV1: w.code_v1 || undefined,
+        codeV2: w.code_v2 || undefined,
+        pageNumberV1: w.v1_page || w.page_number || undefined,
+        pageNumberV2: w.v2_page || w.page_number || undefined,
+        lineNumber: w.line_number,
+        isEnd: w.char_type_name === 'end' ? true : undefined,
+      });
+    }
+  }
+  return words.length > 0 ? words : undefined;
+}
+
 /**
  * Mengambil rentang ayat tertentu langsung dari Quran.com API
  * serta menggabungkan transliterasi latin dan terjemahan standar Kemenag RI.
@@ -134,7 +152,7 @@ export async function resolveAyahRange(
 
     while (hasMore) {
       // Panggil langsung endpoint verses Quran.com dengan filter from & to dan per_page yang memadai
-      const url = `${QURAN_API_BASE}/verses/by_chapter/${surahId}?from=${startAyah}&to=${endAyah}&page=${page}&per_page=${perPage}&words=true&word_fields=code_v1,code_v2,text_uthmani,v1_page,v2_page&fields=text_uthmani,verse_number,page_number,code_v1,code_v2,v1_page,v2_page`;
+      const url = `${QURAN_API_BASE}/verses/by_chapter/${surahId}?from=${startAyah}&to=${endAyah}&page=${page}&per_page=${perPage}&words=true&word_fields=code_v1,code_v2,text_uthmani,v1_page,v2_page,line_number,char_type_name&fields=text_uthmani,verse_number,page_number,code_v1,code_v2,v1_page,v2_page`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status} from Quran.com verses API`);
       const data = await res.json();
@@ -188,6 +206,7 @@ export async function resolveAyahRange(
           pageNumberV2: pageV2,
           glyphCodeV1: glyphV1,
           glyphCodeV2: glyphV2,
+          words: extractAyahWords(v.words),
           latin: kemenagInfo?.latin || '',
           translation: kemenagInfo?.translation || '',
         };
@@ -238,7 +257,7 @@ export async function getSurahData(surahId: number): Promise<SurahData | null> {
 
   try {
     // Quran.com API pagination (max per_page=300 mencakup seluruh surat)
-    const url = `${QURAN_API_BASE}/verses/by_chapter/${surahId}?per_page=300&words=true&word_fields=code_v1,code_v2,text_uthmani,v1_page,v2_page&fields=text_uthmani,verse_number,page_number,code_v1,code_v2,v1_page,v2_page`;
+    const url = `${QURAN_API_BASE}/verses/by_chapter/${surahId}?per_page=300&words=true&word_fields=code_v1,code_v2,text_uthmani,v1_page,v2_page,line_number,char_type_name&fields=text_uthmani,verse_number,page_number,code_v1,code_v2,v1_page,v2_page`;
     const [res, kemenagMap] = await Promise.all([
       fetch(url),
       getKemenagSurahData(surahId),
@@ -276,6 +295,7 @@ export async function getSurahData(surahId: number): Promise<SurahData | null> {
           pageNumberV2: pageV2,
           glyphCodeV1: glyphV1,
           glyphCodeV2: glyphV2,
+          words: extractAyahWords(v.words),
           latin: kemenagInfo?.latin || '',
           translation: kemenagInfo?.translation || '',
         };

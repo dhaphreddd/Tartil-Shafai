@@ -223,62 +223,59 @@ export const AyahCardRenderer: React.FC<AyahCardRendererProps> = ({
                   style={{
                     fontSize: `${fontSize}px`,
                     lineHeight,
-                    wordSpacing: isQcf ? '0.15em' : 'normal',
+                    wordSpacing: isQcf ? 0 : 'normal',
+                    letterSpacing: isQcf ? 0 : undefined,
                   }}
                 >
                   {hasGlyph && glyph ? (
                     (() => {
-                      const tokens = glyph.trim().split(/\s+/);
-                      const words = tokens.length > 1 ? tokens.slice(0, -1).join(' ') : glyph;
+                      const tokens = glyph.trim().split(/\s+/).filter(Boolean);
+                      const wordTokens = tokens.length > 1 ? tokens.slice(0, -1) : tokens;
                       const marker = tokens.length > 1 ? tokens[tokens.length - 1] : null;
                       const isClickable = Boolean(isAdmin && onToggleWaqof);
 
                       return (
                         <>
-                          <span
-                            className="quran-ayah-text inline transition-colors select-text dark:text-white"
-                            style={{
-                              fontFamily: fontList,
-                            }}
-                          >
-                            {words}
-                          </span>
+                          {wordTokens.map((tok, tIdx) => (
+                            <span
+                              key={tIdx}
+                              className="quran-ayah-text inline-block transition-colors select-text dark:text-white"
+                              style={{ fontFamily: fontList }}
+                            >
+                              {tok}
+                            </span>
+                          ))}
                           {marker && (
-                            <>
-                              {' '}
-                              <span
-                                className={`ayah-end-marker inline select-none transition-all ${
-                                  ayah.isWaqof ? 'ayah-waqof' : ''
-                                } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
-                                style={{
-                                  fontFamily: fontList,
-                                }}
-                                onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
-                                role={isClickable ? 'button' : undefined}
-                                tabIndex={isClickable ? 0 : undefined}
-                                onKeyDown={
-                                  isClickable
-                                    ? (e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          onToggleWaqof!(ayah);
-                                        }
+                            <span
+                              className={`ayah-end-marker inline-block select-none transition-all ${
+                                ayah.isWaqof ? 'ayah-waqof' : ''
+                              } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
+                              style={{ fontFamily: fontList }}
+                              onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
+                              role={isClickable ? 'button' : undefined}
+                              tabIndex={isClickable ? 0 : undefined}
+                              onKeyDown={
+                                isClickable
+                                  ? (e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        onToggleWaqof!(ayah);
                                       }
-                                    : undefined
-                                }
-                                title={
-                                  isAdmin
-                                    ? ayah.isWaqof
-                                      ? `Ayat ${ayah.ayahNumber} (Waqaf aktif — Klik untuk hapus)`
-                                      : `Ayat ${ayah.ayahNumber} (Klik untuk tandai Waqaf)`
-                                    : ayah.isWaqof
-                                      ? `Ayat ${ayah.ayahNumber} (Tanda Waqaf)`
-                                      : `Ayat ${ayah.ayahNumber}`
-                                }
-                              >
-                                {marker}
-                              </span>
-                            </>
+                                    }
+                                  : undefined
+                              }
+                              title={
+                                isAdmin
+                                  ? ayah.isWaqof
+                                    ? `Ayat ${ayah.ayahNumber} (Waqaf aktif — Klik untuk hapus)`
+                                    : `Ayat ${ayah.ayahNumber} (Klik untuk tandai Waqaf)`
+                                  : ayah.isWaqof
+                                    ? `Ayat ${ayah.ayahNumber} (Tanda Waqaf)`
+                                    : `Ayat ${ayah.ayahNumber}`
+                              }
+                            >
+                              {marker}
+                            </span>
                           )}
                         </>
                       );

@@ -16,6 +16,69 @@ export interface ResolvedPackage {
   sections: ResolvedSection[];
 }
 
+export interface QcfLineToken {
+  code: string;
+  page: number;
+  ayah: Ayah;
+  isEnd: boolean;
+}
+
+export interface QcfLine {
+  key: string;
+  page: number;
+  lineNumber: number;
+  tokens: QcfLineToken[];
+}
+
+/**
+ * Group QCF words into consecutive Mushaf lines by (page, lineNumber).
+ * Returns null if any ayah lacks word-level line_number data (e.g. offline local JSON fallback).
+ */
+export function groupQcfLines(ayahs: Ayah[], version: 'v1' | 'v2'): QcfLine[] | null {
+  if (!ayahs || ayahs.length === 0) return null;
+
+  const lines: QcfLine[] = [];
+  for (const ayah of ayahs) {
+    if (!ayah.words || ayah.words.length === 0) return null;
+
+    const fallbackPage =
+      version === 'v1'
+        ? (ayah.pageNumberV1 || ayah.pageNumber || 1)
+        : (ayah.pageNumberV2 || ayah.pageNumber || 1);
+
+    for (let i = 0; i < ayah.words.length; i++) {
+      const w = ayah.words[i];
+      const code = version === 'v1' ? (w.codeV1 || w.codeV2) : (w.codeV2 || w.codeV1);
+      if (!code) return null;
+
+      const rawPage =
+        version === 'v1'
+          ? (w.pageNumberV1 || fallbackPage)
+          : (w.pageNumberV2 || fallbackPage);
+      const page =
+        version === 'v1' && ayah.surahId
+          ? sanitizeMushafV1Page(ayah.surahId, ayah.ayahNumber, rawPage)
+          : rawPage;
+
+      const isEnd = w.isEnd === true || i === ayah.words.length - 1;
+      const lastLine = lines[lines.length - 1];
+
+      if (lastLine && lastLine.page === page && lastLine.lineNumber === w.lineNumber) {
+        lastLine.tokens.push({ code, page, ayah, isEnd });
+      } else {
+        lines.push({
+          key: `${page}-${w.lineNumber}-${lines.length}`,
+          page,
+          lineNumber: w.lineNumber,
+          tokens: [{ code, page, ayah, isEnd }],
+        });
+      }
+    }
+  }
+
+  return lines.length > 0 ? lines : null;
+}
+
 function sanitizeMushafV1Page(surahId: number, ayahNumber: number, currentPage?: number): number {
   if (surahId === 87) {
     return ayahNumber <= 15 ? 591 : 592;
@@ -103,6 +166,7 @@ export class PackageResolver {
             // Default active fields (V2 is default)
             glyphCode: enriched?.glyphCodeV2 || a.glyphCodeV2 || enriched?.glyphCode || a.glyphCode,
             pageNumber: rawV2Page,
+            words: enriched?.words || a.words,
             latin: a.latin || enriched?.latin || '',
             translation: a.translation || enriched?.translation || '',
             isWaqof: Boolean(a.isWaqof),
