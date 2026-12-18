@@ -57,17 +57,21 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
         ? `Ayat ${ayah.ayahNumber} (Tanda Waqaf)`
         : `Ayat ${ayah.ayahNumber}`;
 
-  // Continuous flowing layout with tight native QCF glyph spacing (no artificial spaces or forced line breaks)
+  // Justified flowing layout: 1px space gives CSS justify expansion points without inflating QCF glyph gaps
+  const tightSpace = <span style={{ fontSize: '1px' }}> </span>;
+
   return (
     <div
-      className={`w-full flex flex-wrap justify-center items-baseline transition-opacity duration-300 ${fontsLoaded ? 'opacity-100' : 'opacity-95'}`}
+      className={`w-full transition-opacity duration-300 ${fontsLoaded ? 'opacity-100' : 'opacity-95'}`}
       dir="rtl"
       style={{
         fontSize: `${fontSize}px`,
         lineHeight,
+        textAlign: 'justify',
+        textAlignLast: 'center',
+        textJustify: 'inter-word',
         wordSpacing: 0,
         letterSpacing: 0,
-        gap: 0,
       }}
     >
       {ayahs.map((ayah, idx) => {
@@ -95,38 +99,44 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
           return (
             <React.Fragment key={keyPrefix}>
               {wordTokens.map((tok, tIdx) => (
-                <span
-                  key={`${keyPrefix}-w-${tIdx}`}
-                  className="quran-ayah-text inline-block transition-colors dark:text-white"
-                  style={{ fontFamily: fontList }}
-                >
-                  {tok}
-                </span>
+                <React.Fragment key={`${keyPrefix}-w-${tIdx}`}>
+                  {tIdx > 0 && tightSpace}
+                  <span
+                    className="quran-ayah-text inline-block transition-colors dark:text-white"
+                    style={{ fontFamily: fontList }}
+                  >
+                    {tok}
+                  </span>
+                </React.Fragment>
               ))}
               {markerGlyph && (
-                <span
-                  className={`ayah-end-marker inline-block select-none transition-all ${
-                    ayah.isWaqof ? 'ayah-waqof' : ''
-                  } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
-                  style={{ fontFamily: fontList }}
-                  onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
-                  role={isClickable ? 'button' : undefined}
-                  tabIndex={isClickable ? 0 : undefined}
-                  onKeyDown={
-                    isClickable
-                      ? (e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onToggleWaqof!(ayah);
+                <>
+                  {tightSpace}
+                  <span
+                    className={`ayah-end-marker inline-block select-none transition-all ${
+                      ayah.isWaqof ? 'ayah-waqof' : ''
+                    } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
+                    style={{ fontFamily: fontList }}
+                    onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
+                    role={isClickable ? 'button' : undefined}
+                    tabIndex={isClickable ? 0 : undefined}
+                    onKeyDown={
+                      isClickable
+                        ? (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onToggleWaqof!(ayah);
+                            }
                           }
-                        }
-                      : undefined
-                  }
-                  title={getMarkerTitle(ayah)}
-                >
-                  {markerGlyph}
-                </span>
+                        : undefined
+                    }
+                    title={getMarkerTitle(ayah)}
+                  >
+                    {markerGlyph}
+                  </span>
+                </>
               )}
+              {idx < ayahs.length - 1 && tightSpace}
             </React.Fragment>
           );
         }
@@ -161,6 +171,7 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
             >
               ۝{ayah.ayahNumber}
             </span>
+            {idx < ayahs.length - 1 && ' '}
           </React.Fragment>
         );
       })}
