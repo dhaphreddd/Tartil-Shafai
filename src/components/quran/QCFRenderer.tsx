@@ -57,9 +57,7 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
         ? `Ayat ${ayah.ayahNumber} (Tanda Waqaf)`
         : `Ayat ${ayah.ayahNumber}`;
 
-  // Justified flowing layout: 1px space gives CSS justify expansion points without inflating QCF glyph gaps
-  const tightSpace = <span style={{ fontSize: '1px' }}> </span>;
-
+  // Inline RTL justified flow with negative wordSpacing to cancel QCF fallback space width
   return (
     <div
       className={`w-full transition-opacity duration-300 ${fontsLoaded ? 'opacity-100' : 'opacity-95'}`}
@@ -70,8 +68,8 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
         textAlign: 'justify',
         textAlignLast: 'center',
         textJustify: 'inter-word',
-        wordSpacing: 0,
-        letterSpacing: 0,
+        wordSpacing: '-0.18em',
+        unicodeBidi: 'isolate',
       }}
     >
       {ayahs.map((ayah, idx) => {
@@ -89,88 +87,78 @@ export const QCFRenderer: React.FC<QCFRendererProps> = ({
         const fontList = pageNumber
           ? `"p${pageNumber}-${version}", "p${pageNumber}", "QCF_P${pagePad}", "KFGQPC_Hafs", serif`
           : '"KFGQPC_Hafs", serif';
-        const keyPrefix = `${ayah.surahId || 's'}-${ayah.ayahNumber}-${idx}-${version}`;
+        const hasGlyph = Boolean(glyph);
 
-        if (glyph) {
-          const tokens = glyph.trim().split(/\s+/).filter(Boolean);
-          const wordTokens = tokens.length > 1 ? tokens.slice(0, -1) : tokens;
-          const markerGlyph = tokens.length > 1 ? tokens[tokens.length - 1] : null;
-
-          return (
-            <React.Fragment key={keyPrefix}>
-              {wordTokens.map((tok, tIdx) => (
-                <React.Fragment key={`${keyPrefix}-w-${tIdx}`}>
-                  {tIdx > 0 && tightSpace}
-                  <span
-                    className="quran-ayah-text inline-block transition-colors dark:text-white"
-                    style={{ fontFamily: fontList }}
-                  >
-                    {tok}
-                  </span>
-                </React.Fragment>
-              ))}
-              {markerGlyph && (
-                <>
-                  {tightSpace}
-                  <span
-                    className={`ayah-end-marker inline-block select-none transition-all ${
-                      ayah.isWaqof ? 'ayah-waqof' : ''
-                    } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
-                    style={{ fontFamily: fontList }}
-                    onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
-                    role={isClickable ? 'button' : undefined}
-                    tabIndex={isClickable ? 0 : undefined}
-                    onKeyDown={
-                      isClickable
-                        ? (e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              onToggleWaqof!(ayah);
-                            }
-                          }
-                        : undefined
-                    }
-                    title={getMarkerTitle(ayah)}
-                  >
-                    {markerGlyph}
-                  </span>
-                </>
-              )}
-              {idx < ayahs.length - 1 && tightSpace}
-            </React.Fragment>
-          );
+        let wordsGlyph = glyph || '';
+        let markerGlyph: string | null = null;
+        if (hasGlyph && glyph) {
+          const tokens = glyph.trim().split(/\s+/);
+          if (tokens.length > 1) {
+            wordsGlyph = tokens.slice(0, -1).join(' ');
+            markerGlyph = tokens[tokens.length - 1];
+          }
         }
 
         return (
-          <React.Fragment key={keyPrefix}>
+          <React.Fragment key={`${ayah.surahId || 's'}-${ayah.ayahNumber}-${idx}-${version}`}>
             <span
               className="quran-ayah-text inline transition-colors dark:text-white"
-              style={{ fontFamily: '"KFGQPC_Hafs", "Noto Naskh Arabic", serif' }}
+              style={{
+                fontFamily: hasGlyph ? fontList : '"KFGQPC_Hafs", "Noto Naskh Arabic", serif',
+              }}
             >
-              {ayah.text}
+              {hasGlyph ? wordsGlyph : ayah.text}
             </span>
-            <span
-              className={`ayah-end-marker inline-block mx-1.5 text-[0.75em] select-none align-middle font-medium transition-all ${
-                ayah.isWaqof ? 'ayah-waqof' : ''
-              } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
-              style={{ fontFamily: '"KFGQPC_Hafs", "Noto Naskh Arabic", serif' }}
-              onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
-              role={isClickable ? 'button' : undefined}
-              tabIndex={isClickable ? 0 : undefined}
-              onKeyDown={
-                isClickable
-                  ? (e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onToggleWaqof!(ayah);
+            {hasGlyph && markerGlyph ? (
+              <>
+                {' '}
+                <span
+                  className={`ayah-end-marker inline select-none transition-all ${
+                    ayah.isWaqof ? 'ayah-waqof' : ''
+                  } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
+                  style={{ fontFamily: fontList }}
+                  onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
+                  role={isClickable ? 'button' : undefined}
+                  tabIndex={isClickable ? 0 : undefined}
+                  onKeyDown={
+                    isClickable
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onToggleWaqof!(ayah);
+                          }
+                        }
+                      : undefined
+                  }
+                  title={getMarkerTitle(ayah)}
+                >
+                  {markerGlyph}
+                </span>
+              </>
+            ) : !hasGlyph ? (
+              <span
+                className={`ayah-end-marker inline-block mx-1.5 text-[0.75em] select-none align-middle font-medium transition-all ${
+                  ayah.isWaqof ? 'ayah-waqof' : ''
+                } ${isClickable ? 'cursor-pointer hover:opacity-80 active:scale-95' : ''}`}
+                style={{ fontFamily: '"KFGQPC_Hafs", "Noto Naskh Arabic", serif' }}
+                onClick={isClickable ? () => onToggleWaqof!(ayah) : undefined}
+                role={isClickable ? 'button' : undefined}
+                tabIndex={isClickable ? 0 : undefined}
+                onKeyDown={
+                  isClickable
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onToggleWaqof!(ayah);
+                        }
                       }
-                    }
-                  : undefined
-              }
-              title={getMarkerTitle(ayah)}
-            >
-              ۝{ayah.ayahNumber}
-            </span>
+                    : undefined
+                }
+                title={getMarkerTitle(ayah)}
+              >
+                ۝{ayah.ayahNumber}
+              </span>
+            ) : null}
             {idx < ayahs.length - 1 && ' '}
           </React.Fragment>
         );
