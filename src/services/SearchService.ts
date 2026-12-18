@@ -225,21 +225,6 @@ export async function preloadPackageSurahs(items: Layer3Item[]): Promise<void> {
  * Mengambil seluruh ayat yang dicakup oleh sebuah paket (Layer3Item).
  */
 export function getPackageAyahList(item: Layer3Item): Ayah[] {
-  // Jika paket memiliki customAyahs, gunakan data kustom tersebut
-  if (Array.isArray(item.customAyahs) && item.customAyahs.length > 0) {
-    const sCached = surahSearchCache.get(item.surahId);
-    return item.customAyahs.map((a) => {
-      const kInfo = sCached?.kemenagMap.get(a.ayahNumber);
-      return {
-        ...a,
-        surahId: item.surahId,
-        latin: a.latin || kInfo?.latin || '',
-        translation: a.translation || kInfo?.translation || '',
-      };
-    });
-  }
-
-  // Jika paket memiliki multi-section
   const sections =
     Array.isArray(item.sections) && item.sections.length > 0
       ? item.sections
@@ -255,6 +240,19 @@ export function getPackageAyahList(item: Layer3Item): Ayah[] {
   const ayahs: Ayah[] = [];
   for (const sec of sections) {
     const sCached = surahSearchCache.get(sec.surahId);
+    if (Array.isArray(sec.customAyahs) && sec.customAyahs.length > 0) {
+      for (const a of sec.customAyahs) {
+        const kInfo = sCached?.kemenagMap.get(a.ayahNumber);
+        ayahs.push({
+          ...a,
+          surahId: sec.surahId,
+          latin: a.latin || kInfo?.latin || '',
+          translation: a.translation || kInfo?.translation || '',
+        });
+      }
+      continue;
+    }
+
     const start = Math.min(sec.startAyah, sec.endAyah);
     const end = Math.max(sec.startAyah, sec.endAyah);
 

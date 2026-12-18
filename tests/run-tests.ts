@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeArabic, normalizePhonetic } from '../src/services/SearchService';
+import { normalizeArabic, normalizePhonetic, getPackageAyahList } from '../src/services/SearchService';
 import { stripLeadingBasmalah } from '../src/services/QuranService';
-import type { Ayah } from '../src/core/types';
+import { CurriculumService } from '../src/services/CurriculumService';
+import type { Ayah, Layer1Card, Layer3Item } from '../src/core/types';
 
 test('SearchService: normalizeArabic removes harakat and normalizes glyphs', () => {
   // Tashkeel removal and dagger alif normalization
@@ -71,4 +72,135 @@ test('Waqof Customization: preserves isWaqof property on Ayah model', () => {
 
   assert.equal(resolvedList[0].isWaqof, true);
   assert.equal(resolvedList[1].isWaqof, undefined);
+});
+
+test('CurriculumService: filterPublishedLayers excludes drafts at all 3 layers', () => {
+  const layers: Layer1Card[] = [
+    {
+      id: 'l1-pub',
+      title: 'Jilid',
+      order: 1,
+      isPublished: true,
+      cards: [
+        {
+          id: 'l2-pub',
+          layer1Id: 'l1-pub',
+          title: 'Jilid 2',
+          order: 1,
+          isPublished: true,
+          items: [
+            { id: 'i2', layer1Id: 'l1-pub', layer2Id: 'l2-pub', title: 'Paket 02', surahId: 1, startAyah: 1, endAyah: 7, order: 2, isPublished: true },
+            { id: 'i1', layer1Id: 'l1-pub', layer2Id: 'l2-pub', title: 'Paket 01', surahId: 1, startAyah: 1, endAyah: 7, order: 1, isPublished: true },
+            { id: 'i3', layer1Id: 'l1-pub', layer2Id: 'l2-pub', title: 'Draft', surahId: 1, startAyah: 1, endAyah: 7, order: 3, isPublished: false },
+          ],
+        },
+        {
+          id: 'l2-draft',
+          layer1Id: 'l1-pub',
+          title: 'Jilid Draft',
+          order: 2,
+          isPublished: false,
+          items: [
+            { id: 'i4', layer1Id: 'l1-pub', layer2Id: 'l2-draft', title: 'Hidden', surahId: 1, startAyah: 1, endAyah: 7, order: 1, isPublished: true },
+          ],
+        },
+      ],
+    },
+    { id: 'l1-draft', title: 'Hidden L1', order: 2, isPublished: false, cards: [] },
+  ];
+
+  const published = CurriculumService.filterPublishedLayers(layers);
+  assert.equal(published.length, 1);
+  assert.equal(published[0].cards.length, 1);
+  assert.deepEqual(published[0].cards[0].items.map((i) => i.id), ['i1', 'i2']);
+});
+
+test('CurriculumService: compactLayerForStorage strips duplicate root customAyahs and derived fields', () => {
+  const layer: Layer1Card = {
+    id: 'l1',
+    title: 'Koleksi',
+    order: 1,
+    isPublished: true,
+    cards: [
+      {
+        id: 'l2',
+        layer1Id: 'l1',
+        title: 'Jilid 2',
+        order: 1,
+        isPublished: true,
+        items: [
+          {
+            id: 'item-sec',
+            layer1Id: 'l1',
+            layer2Id: 'l2',
+            title: 'Paket 08',
+            surahId: 112,
+            startAyah: 1,
+            endAyah: 2,
+            order: 8,
+            isPublished: true,
+            customAyahs: [{ ayahNumber: 1, text: 'dup', glyphCode: 'xxx', latin: 'dup' }],
+            sections: [
+              {
+                id: 's1',
+                surahId: 112,
+                startAyah: 1,
+                endAyah: 2,
+                customAyahs: [
+                  { ayahNumber: 1, text: 'قُلْ هُوَ اللَّهُ أَحَدٌ', glyphCode: 'g1', pageNumber: 604, latin: 'qul', translation: 'katakan', isWaqof: true },
+                  { ayahNumber: 2, text: 'اللَّهُ الصَّمَدُ', glyphCode: 'g2', isWaqof: false },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'item-legacy',
+            layer1Id: 'l1',
+            layer2Id: 'l2',
+            title: 'Legacy',
+            surahId: 112,
+            startAyah: 1,
+            endAyah: 1,
+            order: 1,
+            isPublished: true,
+            customAyahs: [{ ayahNumber: 1, text: 'legacy', glyphCode: 'g1', isWaqof: true }],
+          },
+        ],
+      },
+    ],
+  };
+
+  const compacted = CurriculumService.compactLayerForStorage(layer);
+  const secItem = compacted.cards[0].items[0];
+  assert.equal('customAyahs' in secItem, false);
+  assert.deepEqual(secItem.sections?.[0].customAyahs, [
+    { ayahNumber: 1, text: 'قُلْ هُوَ اللَّهُ أَحَدٌ', isWaqof: true },
+    { ayahNumber: 2, text: 'اللَّهُ الصَّمَدُ' },
+  ]);
+
+  const legacyItem = compacted.cards[0].items[1];
+  assert.deepEqual(legacyItem.customAyahs, [{ ayahNumber: 1, text: 'legacy', isWaqof: true }]);
+});
+
+test('SearchService: getPackageAyahList reads customAyahs across all sections', () => {
+  const multiSectionItem: Layer3Item = {
+    id: 'multi',
+    layer1Id: 'l1',
+    layer2Id: 'l2',
+    title: 'Multi',
+    surahId: 112,
+    startAyah: 1,
+    endAyah: 1,
+    order: 1,
+    isPublished: true,
+    sections: [
+      { id: 's1', surahId: 112, startAyah: 1, endAyah: 1, customAyahs: [{ ayahNumber: 1, text: 'قُلْ هُوَ اللَّهُ أَحَدٌ' }] },
+      { id: 's2', surahId: 113, startAyah: 1, endAyah: 1, customAyahs: [{ ayahNumber: 1, text: 'قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ' }] },
+    ],
+  };
+
+  const ayahs = getPackageAyahList(multiSectionItem);
+  assert.equal(ayahs.length, 2);
+  assert.equal(ayahs[0].surahId, 112);
+  assert.equal(ayahs[1].surahId, 113);
 });

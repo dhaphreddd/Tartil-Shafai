@@ -135,7 +135,50 @@ export class CurriculumService {
   private static listeners = new Set<(layers: Layer1Card[]) => void>();
   private static firestoreUnsub: (() => void) | null = null;
   private static firestoreDocsMap = new Map<string, Layer1Card>();
+  private static hasFirestoreSnapshot = false;
   private static isInitialized = false;
+
+  /**
+   * Compact a Layer1Card before writing to Firestore/localStorage:
+   * - drops duplicated root customAyahs when sections exist
+   * - keeps only admin-editable fields (ayahNumber, text, isWaqof) on customAyahs
+   * shortcut: entire Layer 1 lives in one Firestore doc (1 MiB limit), split Layer 3 into a subcollection if a single Layer 1 approaches ~800 KB.
+   */
+  static compactLayerForStorage(layer1: Layer1Card): Layer1Card {
+    const compactAyahs = (ayahs?: Layer3Item['customAyahs']) =>
+      Array.isArray(ayahs) && ayahs.length > 0
+        ? ayahs.map((a) => ({
+            ayahNumber: a.ayahNumber,
+            text: a.text,
+            ...(a.isWaqof ? { isWaqof: true } : {}),
+          }))
+        : undefined;
+
+    return {
+      ...layer1,
+      cards: (layer1.cards || []).map((card) => ({
+        ...card,
+        items: (card.items || []).map((item) => {
+          const hasSections = Array.isArray(item.sections) && item.sections.length > 0;
+          const nextItem: Layer3Item = {
+            ...item,
+            ...(hasSections
+              ? {
+                  sections: item.sections!.map((sec) => ({
+                    ...sec,
+                    customAyahs: compactAyahs(sec.customAyahs),
+                  })),
+                }
+              : { customAyahs: compactAyahs(item.customAyahs) }),
+          };
+          if (hasSections) {
+            delete nextItem.customAyahs;
+          }
+          return nextItem;
+        }),
+      })),
+    };
+  }
 
   static hasCachedLayers(): boolean {
     return this.cachedLayers !== null && this.cachedLayers.length > 0;
@@ -147,27 +190,36 @@ export class CurriculumService {
   private static mergeLayers(): Layer1Card[] {
     const layerMap = new Map<string, Layer1Card>();
 
-    // 1. Initial Starter Fixture (lazy loaded when cache is empty)
-    for (const l of dynamicFixtureLayers) {
-      layerMap.set(l.id, l);
-    }
-
-    // 2. Overlay LocalStorage Cache
-    const local = getLocalCache();
-    for (const [id, item] of Object.entries(local)) {
-      if ((item as any).isDeleted) {
-        layerMap.delete(id);
-      } else {
-        layerMap.set(id, item);
+    // Once Firestore delivers live documents, treat cloud as source of truth so deleted docs stay deleted
+    if (this.hasFirestoreSnapshot && this.firestoreDocsMap.size > 0) {
+      for (const [id, data] of this.firestoreDocsMap.entries()) {
+        if (!(data as any).isDeleted) {
+          layerMap.set(id, data);
+        }
       }
-    }
+    } else {
+      // 1. Initial Starter Fixture (lazy loaded when cache is empty)
+      for (const l of dynamicFixtureLayers) {
+        layerMap.set(l.id, l);
+      }
 
-    // 3. Overlay Firestore documents
-    for (const [id, data] of this.firestoreDocsMap.entries()) {
-      if ((data as any).isDeleted) {
-        layerMap.delete(id);
-      } else {
-        layerMap.set(id, data);
+      // 2. Overlay LocalStorage Cache
+      const local = getLocalCache();
+      for (const [id, item] of Object.entries(local)) {
+        if ((item as any).isDeleted) {
+          layerMap.delete(id);
+        } else {
+          layerMap.set(id, item);
+        }
+      }
+
+      // 3. Overlay any locally saved Firestore map entries
+      for (const [id, data] of this.firestoreDocsMap.entries()) {
+        if ((data as any).isDeleted) {
+          layerMap.delete(id);
+        } else {
+          layerMap.set(id, data);
+        }
       }
     }
 
@@ -222,6 +274,7 @@ export class CurriculumService {
       this.firestoreUnsub = onSnapshot(
         q,
         (snapshot: any) => {
+          this.hasFirestoreSnapshot = true;
           this.firestoreDocsMap.clear();
           for (const docSnap of snapshot.docs) {
             const data = { id: docSnap.id, ...docSnap.data() } as Layer1Card;
@@ -253,20 +306,8 @@ export class CurriculumService {
       console.error(err);
     }
 
-    // Defer persistent Firestore streaming connection until critical render completes
-    const isAdminPath = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
-    if (isAdminPath) {
-      this.initRealtime();
-    } else if (typeof window !== 'undefined') {
-      const idleFn = (window as any).requestIdleCallback || ((cb: () => void) => setTimeout(cb, 10000));
-      setTimeout(() => {
-        idleFn(() => {
-          this.initRealtime();
-        });
-      }, 6000);
-    } else {
-      this.initRealtime();
-    }
+    // Start Firestore realtime sync immediately after synchronous initial callback
+    this.initRealtime();
 
     return () => {
       this.listeners.delete(callback);
@@ -281,6 +322,7 @@ export class CurriculumService {
       this.firestoreUnsub();
       this.firestoreUnsub = null;
     }
+    this.hasFirestoreSnapshot = false;
     this.isInitialized = false;
     this.listeners.clear();
   }
@@ -419,7 +461,8 @@ export class CurriculumService {
   static async getLayer1(layer1Id: string): Promise<Layer1Card | null> {
     const layers = await this.getAllLayers();
     const found = layers.find((l) => l.id === layer1Id || l.id === layer1Id.toLowerCase());
-    return found || null;
+    // Return a deep copy so mutators never corrupt cachedLayers before saveLayer1 succeeds
+    return found ? (JSON.parse(JSON.stringify(found)) as Layer1Card) : null;
   }
 
   /**
@@ -460,66 +503,59 @@ export class CurriculumService {
   }
 
   /**
-   * Save (create or update) a Layer 1 card with instant real-time notification.
+   * Save (create or update) a Layer 1 card to Firestore first, then update local cache & subscribers.
    */
   static async saveLayer1(layer1: Layer1Card): Promise<void> {
-    const clean = sanitizeForFirestore(layer1);
+    const clean = sanitizeForFirestore(this.compactLayerForStorage(layer1));
 
-    // Save in local cache & firestore cache map immediately
+    const { db, doc, setDoc, serverTimestamp } = await getFirestoreService();
+    const docRef = doc(db, COLLECTION_NAME, clean.id);
+    await setDoc(docRef, {
+      ...clean,
+      isDeleted: false,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
+    // Update local cache & notify subscribers only after Firestore write succeeds
     const current = getLocalCache();
     current[clean.id] = clean;
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(current));
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(current));
+    } catch (e) {
+      console.warn('[CurriculumService] Failed to cache layer locally:', e);
+    }
     this.firestoreDocsMap.set(clean.id, clean);
-
-    // Instant optimistic notification to all active subscribers (0 ms)
     this.notifySubscribers();
 
-    // Broadcast cross-tab event
     if (typeof window !== 'undefined') {
       try {
         window.dispatchEvent(new CustomEvent('tartil_curriculum_change'));
       } catch {}
-    }
-
-    // Save in Firestore cloud
-    try {
-      const { db, doc, setDoc, serverTimestamp } = await getFirestoreService();
-      const docRef = doc(db, COLLECTION_NAME, clean.id);
-      await setDoc(docRef, {
-        ...clean,
-        isDeleted: false,
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
-    } catch (e) {
-      console.warn('[CurriculumService] Firestore saveLayer1 error (saved locally):', e);
     }
   }
 
   /**
-   * Delete a Layer 1 card with instant real-time notification.
+   * Delete a Layer 1 card from Firestore first, then update local cache & subscribers.
    */
   static async deleteLayer1(layer1Id: string): Promise<void> {
-    const current = getLocalCache();
-    current[layer1Id] = { id: layer1Id, isDeleted: true } as any;
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(current));
-    this.firestoreDocsMap.delete(layer1Id);
+    const { db, doc, deleteDoc } = await getFirestoreService();
+    const docRef = doc(db, COLLECTION_NAME, layer1Id);
+    await deleteDoc(docRef);
 
-    // Instant optimistic notification to all active subscribers
+    const current = getLocalCache();
+    delete current[layer1Id];
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(current));
+    } catch (e) {
+      console.warn('[CurriculumService] Failed to update local cache after delete:', e);
+    }
+    this.firestoreDocsMap.delete(layer1Id);
     this.notifySubscribers();
 
     if (typeof window !== 'undefined') {
       try {
         window.dispatchEvent(new CustomEvent('tartil_curriculum_change'));
       } catch {}
-    }
-
-    try {
-      const { db, doc, setDoc, deleteDoc, serverTimestamp } = await getFirestoreService();
-      const docRef = doc(db, COLLECTION_NAME, layer1Id);
-      await setDoc(docRef, { isDeleted: true, updatedAt: serverTimestamp() }, { merge: true });
-      await deleteDoc(docRef);
-    } catch (e) {
-      console.warn('[CurriculumService] Firestore deleteLayer1 error:', e);
     }
   }
 
@@ -652,33 +688,5 @@ export class CurriculumService {
       isPinned: nextState,
     });
     return nextState;
-  }
-
-  /**
-   * Reset all curriculum data completely to clean starter.
-   */
-  static async resetAllData(): Promise<void> {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
-    localStorage.removeItem('tartil_admin_packages_cache');
-    this.firestoreDocsMap.clear();
-    this.cachedLayers = null;
-    this.notifySubscribers();
-
-    if (typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('tartil_curriculum_change'));
-      } catch {}
-    }
-
-    try {
-      const { db, collection, query, getDocs, deleteDoc } = await getFirestoreService();
-      const q = query(collection(db, COLLECTION_NAME));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) {
-        await deleteDoc(d.ref);
-      }
-    } catch (e) {
-      console.warn('[CurriculumService] Error resetting Firestore:', e);
-    }
   }
 }

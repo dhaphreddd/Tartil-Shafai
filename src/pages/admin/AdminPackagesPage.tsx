@@ -493,7 +493,6 @@ export default function AdminPackagesPage() {
         surahId: primarySec.surahId,
         startAyah: primarySec.startAyah,
         endAyah: primarySec.endAyah,
-        customAyahs: primarySec.customAyahs,
         sections: cleanSections,
         order: Number(l3Form.order),
         isPublished: l3Form.isPublished,

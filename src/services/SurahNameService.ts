@@ -311,29 +311,25 @@ export class SurahNameService {
   }
 
   /**
-   * Menyimpan map custom overrides sekaligus ke local dan Firestore.
+   * Menyimpan map custom overrides sekaligus ke Firestore lalu lokal.
    */
   static async saveAllCustomNames(names: Record<number, string>): Promise<void> {
+    const [{ db }, { doc, setDoc, serverTimestamp }] = await Promise.all([
+      import('../config/firebase'),
+      import('firebase/firestore'),
+    ]);
+    const docRef = doc(db, FIRESTORE_SETTINGS_COLLECTION, FIRESTORE_SURAH_DOC);
+    await setDoc(
+      docRef,
+      {
+        customNames: names,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
     persistLocally(names);
     notifySubscribers();
-
-    try {
-      const [{ db }, { doc, setDoc, serverTimestamp }] = await Promise.all([
-        import('../config/firebase'),
-        import('firebase/firestore'),
-      ]);
-      const docRef = doc(db, FIRESTORE_SETTINGS_COLLECTION, FIRESTORE_SURAH_DOC);
-      await setDoc(
-        docRef,
-        {
-          customNames: names,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-    } catch (err) {
-      console.warn('[SurahNameService] Gagal simpan ke Firestore (disimpan di lokal):', err);
-    }
   }
 
   /**
@@ -364,17 +360,7 @@ export class SurahNameService {
   }
 }
 
-// Inisialisasi otomatis jika di lingkungan browser: langsung untuk admin, atau tunda untuk pembaca umum
+// Inisialisasi otomatis di browser tanpa delay agar perubahan nama surat langsung tersinkron
 if (typeof window !== 'undefined') {
-  const isAdminPath = window.location.pathname.startsWith('/admin');
-  if (isAdminPath) {
-    SurahNameService.initRealtime();
-  } else {
-    const idleFn = (window as any).requestIdleCallback || ((cb: () => void) => setTimeout(cb, 10000));
-    setTimeout(() => {
-      idleFn(() => {
-        SurahNameService.initRealtime();
-      });
-    }, 6000);
-  }
+  SurahNameService.initRealtime();
 }

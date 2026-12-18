@@ -139,13 +139,22 @@ export default function PackagePage() {
         customAyahs: s.ayahs,
       }));
 
-      const primaryCustomAyahs = cleanSections[0]?.customAyahs || updatedAyahs;
-
       await CurriculumService.updateLayer3Item(layer1.id, layer2.id, layer3.id, {
-        customAyahs: primaryCustomAyahs,
         sections: cleanSections,
       });
     } catch (err: any) {
+      // Revert optimistic UI update if Firestore save failed
+      setResolvedData(resolvedData);
+      if (packageId) {
+        setPackageCache(packageId, {
+          layer1,
+          layer2,
+          layer3,
+          resolvedData,
+          siblings,
+          scrollY: window.scrollY,
+        });
+      }
       console.error('Failed to toggle waqof:', err);
       alert(err.message || 'Gagal mengubah tanda waqaf');
     }
@@ -185,7 +194,9 @@ export default function PackagePage() {
 
     const unsubscribe = CurriculumService.subscribeToLayer3Item(packageId, async (found) => {
       if (!isMounted) return;
-      if (!found) {
+      const isVisible =
+        found && (isAdmin || (found.layer1.isPublished && found.layer2.isPublished && found.item.isPublished));
+      if (!found || !isVisible) {
         setError('Materi / Paket tidak ditemukan.');
         setLoading(false);
         return;
@@ -205,12 +216,16 @@ export default function PackagePage() {
           sections: found.item.sections,
         });
 
+        const visibleSiblings = (found.layer2.items || [])
+          .filter((i) => isAdmin || i.isPublished)
+          .sort((a, b) => a.order - b.order);
+
         if (isMounted) {
           setLayer1(found.layer1);
           setLayer2(found.layer2);
           setLayer3(found.item);
           setResolvedData(resolved);
-          setSiblings(found.layer2.items || []);
+          setSiblings(visibleSiblings);
           setError(null);
           setLoading(false);
 
@@ -220,7 +235,7 @@ export default function PackagePage() {
             layer2: found.layer2,
             layer3: found.item,
             resolvedData: resolved,
-            siblings: found.layer2.items || [],
+            siblings: visibleSiblings,
             scrollY: packageStateCache.get(packageId)?.scrollY || 0,
           });
         }
@@ -236,7 +251,7 @@ export default function PackagePage() {
       isMounted = false;
       unsubscribe();
     };
-  }, [packageId]);
+  }, [packageId, isAdmin]);
 
   if (loading) return <div className="p-12 text-center text-[13px] animate-pulse-soft">Memuat reader...</div>;
   if (error || !resolvedData || !layer1 || !layer2 || !layer3) {
