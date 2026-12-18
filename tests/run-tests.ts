@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { normalizeArabic, normalizePhonetic, getPackageAyahList } from '../src/services/SearchService';
 import { stripLeadingBasmalah } from '../src/services/QuranService';
 import { CurriculumService } from '../src/services/CurriculumService';
-import { groupQcfLines } from '../src/utils/PackageResolver';
 import type { Ayah, Layer1Card, Layer3Item } from '../src/core/types';
 
 test('SearchService: normalizeArabic removes harakat and normalizes glyphs', () => {
@@ -204,43 +203,4 @@ test('SearchService: getPackageAyahList reads customAyahs across all sections', 
   assert.equal(ayahs.length, 2);
   assert.equal(ayahs[0].surahId, 112);
   assert.equal(ayahs[1].surahId, 113);
-});
-
-test('PackageResolver: groupQcfLines groups words by Mushaf (page, lineNumber) and falls back cleanly', () => {
-  const ayahs: Ayah[] = [
-    {
-      surahId: 40,
-      ayahNumber: 39,
-      text: 'a1',
-      pageNumberV2: 471,
-      words: [
-        { codeV2: 'w1', pageNumberV2: 471, lineNumber: 11 },
-        { codeV2: 'w2', pageNumberV2: 471, lineNumber: 12 },
-        { codeV2: 'e1', pageNumberV2: 471, lineNumber: 12, isEnd: true },
-      ],
-    },
-    {
-      surahId: 40,
-      ayahNumber: 40,
-      text: 'a2',
-      pageNumberV2: 471,
-      words: [
-        { codeV2: 'w3', pageNumberV2: 471, lineNumber: 12 },
-        { codeV2: 'e2', pageNumberV2: 472, lineNumber: 1, isEnd: true },
-      ],
-    },
-  ];
-
-  const lines = groupQcfLines(ayahs, 'v2');
-  assert.ok(lines);
-  assert.equal(lines.length, 3);
-  assert.deepEqual(lines[0].tokens.map((t) => t.code), ['w1']);
-  assert.deepEqual(lines[1].tokens.map((t) => t.code), ['w2', 'e1', 'w3']);
-  assert.equal(lines[1].tokens[1].isEnd, true);
-  assert.equal(lines[1].tokens[1].ayah.ayahNumber, 39);
-  assert.equal(lines[2].page, 472);
-  assert.equal(lines[2].lineNumber, 1);
-
-  // Offline ayah without word-level line_number returns null for tight fallback
-  assert.equal(groupQcfLines([{ ayahNumber: 1, text: 'offline', glyphCodeV2: 'g1 g2' }], 'v2'), null);
 });

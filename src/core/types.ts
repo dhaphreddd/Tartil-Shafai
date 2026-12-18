@@ -11,15 +11,6 @@ export interface SurahMetadata {
   ayahCount: number;
 }
 
-export interface AyahWord {
-  codeV1?: string;
-  codeV2?: string;
-  pageNumberV1?: number;
-  pageNumberV2?: number;
-  lineNumber: number;
-  isEnd?: boolean;
-}
-
 export interface Ayah {
   ayahNumber: number;
   text: string;
@@ -29,7 +20,6 @@ export interface Ayah {
   pageNumberV2?: number;
   glyphCodeV1?: string;
   glyphCodeV2?: string;
-  words?: AyahWord[];
   surahId?: number;
   latin?: string;
   translation?: string;
